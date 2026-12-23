@@ -27,17 +27,39 @@ jobs:
           mkdir -p public
           echo "WarhammerComBridge" > whitelist.txt
 
-          docker run --rm \
+          echo "--- Generating RSS ---"
+          docker run --rm -w /app \
             -v "$PWD/whitelist.txt:/app/whitelist.txt:ro" \
             --entrypoint php \
             rssbridge/rss-bridge:latest \
-            index.php action=display bridge=WarhammerCom format=Mrss > public/rss.xml
+            /app/index.php action=display bridge=WarhammerCom format=Mrss \
+            > public/rss.xml 2> public/rss.err || true
 
-          docker run --rm \
+          if [ -s public/rss.err ]; then
+            echo "RSS stderr:"
+            cat public/rss.err
+          fi
+
+          if ! grep -q "<rss" public/rss.xml; then
+            echo "RSS output was not valid RSS. First 80 lines:"
+            head -n 80 public/rss.xml
+            exit 1
+          fi
+
+          echo "--- Generating Atom ---"
+          docker run --rm -w /app \
             -v "$PWD/whitelist.txt:/app/whitelist.txt:ro" \
             --entrypoint php \
             rssbridge/rss-bridge:latest \
-            index.php action=display bridge=WarhammerCom format=Atom > public/atom.xml
+            /app/index.php action=display bridge=WarhammerCom format=Atom \
+            > public/atom.xml 2> public/atom.err || true
+
+          if [ -s public/atom.err ]; then
+            echo "Atom stderr:"
+            cat public/atom.err
+          fi
+
+          rm -f public/rss.err public/atom.err
 
       - name: Validate generated XML
         run: |
