@@ -1,0 +1,78 @@
+name: Update Warhammer Community RSS
+
+on:
+  schedule:
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Generate RSS and Atom feeds via RSS-Bridge
+        run: |
+          mkdir -p public
+          echo "WarhammerComBridge" > whitelist.txt
+
+          docker run --rm \
+            -v "$PWD/whitelist.txt:/app/whitelist.txt:ro" \
+            --entrypoint php \
+            rssbridge/rss-bridge:latest \
+            index.php action=display bridge=WarhammerCom format=Mrss > public/rss.xml
+
+          docker run --rm \
+            -v "$PWD/whitelist.txt:/app/whitelist.txt:ro" \
+            --entrypoint php \
+            rssbridge/rss-bridge:latest \
+            index.php action=display bridge=WarhammerCom format=Atom > public/atom.xml
+
+      - name: Validate generated XML
+        run: |
+          python3 - << 'EOF'
+          import xml.etree.ElementTree as ET
+          for path in ("public/rss.xml", "public/atom.xml"):
+              ET.parse(path)
+          print("Feeds validated OK")
+          EOF
+
+      - name: Create simple landing page
+        run: |
+          cat << 'EOF' > public/index.html
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>Warhammer Community Feed</title>
+          <body>
+            <h1>Warhammer Community Feed</h1>
+            <ul>
+              <li><a href="rss.xml">RSS 2.0 (rss.xml)</a></li>
+              <li><a href="atom.xml">Atom 1.0 (atom.xml)</a></li>
+            </ul>
+          </body>
+          </html>
+          EOF
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
